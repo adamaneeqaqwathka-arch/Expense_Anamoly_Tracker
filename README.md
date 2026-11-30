@@ -16,6 +16,7 @@ Streamlit ┘
 | `api/` | FastAPI backend | 3 |
 | `app/` | Streamlit prototype and the API client | 4 |
 | `web/` | Website (plain HTML, CSS, JavaScript; served by the API) | 5 |
+| `scripts/` | Command-line tools (validation) | 6 |
 | `tests/` | pytest tests | every step |
 | `notebooks/` | The analysis notebook | done |
 | `data/`, `models/`, `outputs/` | Local data, saved models, reports (not committed) | |
@@ -106,6 +107,24 @@ The app uploads a CSV, shows the detected columns for you to correct, runs the a
 offers a sensitivity slider (no re-run), charts, behaviour groups, CSV downloads and a one-transaction checker.
 It holds no scoring logic: everything goes through `app/client.py`.
 
+## Validate the engine
+
+There are no fraud labels to learn from, so the engine is checked in label-free ways: hide made-up anomalies in
+the file (a very large amount, a purchase at an odd hour, a merchant never seen before) and count how many land
+in the top 5%; compare with simpler methods (plain K-Means distance, Isolation Forest, amount z-scores); and fit
+twice on different parts of the file to see whether the same transactions are flagged. If the file has a 0/1 fraud
+column, it also reports how many known frauds the flags catch (the label is never shown to the engine).
+
+```bash
+python scripts/validate.py data/transactions.csv                      # samples 50,000 rows by default
+python scripts/validate.py data/transactions.csv --sample 0 --repeats 5   # all rows (slow)
+```
+
+Results are printed and saved in `outputs/validation/`. Read the verdict honestly: a tie with a baseline is
+reported as a tie. The engine picks the number of groups k automatically, taking the smallest k within
+`k_tolerance` (0.03) of the best silhouette so the choice does not flip between samples. For a fully repeatable
+audit, fix it: `AnomalyEngine(k=5)`.
+
 ## How the score works
 
 1. Features are built per transaction (amount compared with its category, merchant rarity, time of day, gap since the card's previous transaction, category flags) and standardised.
@@ -122,4 +141,4 @@ See the build roadmap: engine, API, Streamlit, website, validation, deployment.
 
 ## Status
 
-Steps 1 (setup), 2 (engine), 3 (API), 4 (Streamlit prototype) and 5 (website) done; 106 tests pass. Next: Step 6, validation.
+Steps 1 (setup), 2 (engine), 3 (API), 4 (Streamlit prototype), 5 (website) and 6 (validation) done; 120 tests pass. Next: Step 7 (optional reviewer feedback) or Step 8 (Docker, CI, deployment).
