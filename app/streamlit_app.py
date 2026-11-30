@@ -189,7 +189,7 @@ with st.expander("Check one new transaction against this file"):
     with st.form("single"):
         a, b = st.columns(2)
         amount = a.number_input("Amount", min_value=0.01, value=100.0, step=10.0)
-        when = b.date_input("Date", value=date.today())
+        when = b.date_input("Date", value=date.today())  # noqa: DTZ011 - a local calendar date is what the user expects
         c, d, e = st.columns(3)
         category = c.text_input("Category (optional)")
         merchant = d.text_input("Merchant (optional)")
