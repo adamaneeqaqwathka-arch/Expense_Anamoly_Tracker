@@ -13,6 +13,7 @@ import pandas as pd
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
+from fastapi.staticfiles import StaticFiles
 
 from anomaly_auditor import __version__
 from anomaly_auditor.cleaning import clean
@@ -33,6 +34,10 @@ from .store import Run, RunStore
 
 TABLE_COLUMNS = ["rank", "source_row", "date", "amount", "category", "merchant", "card", "cluster",
                  "anomaly_score", "risk_percentile", "flagged", "reason"]
+# Applied to the website only (not /docs, which loads its own scripts from a CDN).
+CSP = ("default-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
+       "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+API_PREFIXES = ("/docs", "/redoc", "/openapi.json")
 ERRORS = {400: {"model": ErrorOut}, 404: {"model": ErrorOut}, 413: {"model": ErrorOut}, 422: {"model": ErrorOut}}
 
 
@@ -201,6 +206,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "risk_percentile": float((scores <= row["anomaly_score"]).mean() * 100),
                 "would_be_flagged": bool(row["anomaly_score"] >= threshold),
                 "reason": str(row["reason"]), "cluster": int(row["cluster"])}
+
+    # ---------------------------------------------------------------- website
+    # Mounted last so every API route above keeps priority.
+    if (settings.web_dir / "index.html").is_file():
+        @app.middleware("http")
+        async def website_headers(request, call_next):
+            response = await call_next(request)
+            if not request.url.path.startswith(API_PREFIXES) and response.headers.get("content-type", "").startswith(
+                    ("text/html", "text/css", "application/javascript", "text/javascript")):
+                response.headers["Content-Security-Policy"] = CSP
+                response.headers["X-Content-Type-Options"] = "nosniff"
+                response.headers["Referrer-Policy"] = "no-referrer"
+            return response
+
+        app.mount("/", StaticFiles(directory=settings.web_dir, html=True), name="web")
 
     return app
 
