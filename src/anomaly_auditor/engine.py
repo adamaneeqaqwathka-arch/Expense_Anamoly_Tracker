@@ -34,7 +34,7 @@ class AnomalyEngine:
     def __init__(self, k: int | None = None, k_range: tuple[int, int] = (3, 10),
                  small_cluster_cut: float = 0.02, small_weight: float = 2.0, min_rows: int = 200,
                  flag_rate: float = 0.05, amount_weight: float = 1.0, amount_z_floor: float = 1.5,
-                 random_state: int = 42):
+                 k_tolerance: float = 0.03, random_state: int = 42):
         if not 0 < flag_rate <= self.MAX_FLAG_RATE:
             raise EngineError(f"flag_rate must be between 0 and {self.MAX_FLAG_RATE}.")
         self.k = k
@@ -45,6 +45,7 @@ class AnomalyEngine:
         self.flag_rate = flag_rate
         self.amount_weight = amount_weight
         self.amount_z_floor = amount_z_floor
+        self.k_tolerance = k_tolerance
         self.random_state = random_state
         self.fitted_ = False
 
@@ -106,7 +107,10 @@ class AnomalyEngine:
                                    random_state=self.random_state)
             rows.append({"k": k, "inertia": km.inertia_, "silhouette": sil})
         tuning = pd.DataFrame(rows)
-        return int(tuning.loc[tuning["silhouette"].idxmax(), "k"]), tuning
+        # Several values of k often score almost the same, and which one wins can change with the sample, which
+        # moves the flags. So take the smallest k within k_tolerance of the best silhouette: simpler and steadier.
+        good = tuning[tuning["silhouette"] >= tuning["silhouette"].max() - self.k_tolerance]
+        return int(good["k"].min()), tuning
 
     def _profile(self, cleaned: pd.DataFrame, labels: np.ndarray) -> pd.DataFrame:
         frame = cleaned.assign(cluster=labels)
