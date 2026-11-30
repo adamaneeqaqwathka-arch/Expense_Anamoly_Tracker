@@ -2,8 +2,7 @@ import numpy as np
 import pytest
 
 from anomaly_auditor.engine import AnomalyEngine, EngineError
-from conftest import make_transactions
-
+from tests.conftest import make_transactions
 
 @pytest.fixture
 def scored(raw):
