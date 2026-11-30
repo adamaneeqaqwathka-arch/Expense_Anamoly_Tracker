@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from pathlib import Path
+
+DEFAULT_WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 
 
 @dataclass(frozen=True)
@@ -13,6 +16,7 @@ class Settings:
     run_ttl_seconds: int = 3600             # how long a scored file is kept
     max_table_rows: int = 5000              # most rows one response may carry
     cors_origins: tuple[str, ...] = ("*",)  # websites allowed to call the API from a browser
+    web_dir: Path = DEFAULT_WEB_DIR         # the website; served at / when it contains index.html
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -24,4 +28,5 @@ class Settings:
             run_ttl_seconds=int(os.getenv("ANOMALY_RUN_TTL_SECONDS", cls.run_ttl_seconds)),
             max_table_rows=int(os.getenv("ANOMALY_MAX_TABLE_ROWS", cls.max_table_rows)),
             cors_origins=tuple(o.strip() for o in origins.split(",") if o.strip()),
+            web_dir=Path(os.getenv("ANOMALY_WEB_DIR", str(DEFAULT_WEB_DIR))),
         )
