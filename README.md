@@ -15,7 +15,7 @@ Streamlit ┘
 | `src/anomaly_auditor/` | The engine: schema, cleaning, features, scoring, explanations | 2 |
 | `api/` | FastAPI backend | 3 |
 | `app/` | Streamlit prototype and the API client | 4 |
-| `web/` | Website | 5 |
+| `web/` | Website (plain HTML, CSS, JavaScript; served by the API) | 5 |
 | `tests/` | pytest tests | every step |
 | `notebooks/` | The analysis notebook | done |
 | `data/`, `models/`, `outputs/` | Local data, saved models, reports (not committed) | |
@@ -79,6 +79,20 @@ Limits and CORS can be changed with environment variables: `ANOMALY_MAX_UPLOAD_M
 `ANOMALY_MAX_RUNS`, `ANOMALY_RUN_TTL_SECONDS`, `ANOMALY_MAX_TABLE_ROWS`, `ANOMALY_CORS_ORIGINS` (comma separated).
 Scored files are kept in memory for one hour, so a restart clears them.
 
+## Run the website
+
+The website is served by the API itself, so there is nothing else to start:
+
+```bash
+uvicorn api.main:app --reload        # then open http://127.0.0.1:8000/
+```
+
+It has the same flow as the Streamlit prototype (upload, check columns, find unusual transactions, change
+sensitivity, charts, downloads, one-transaction checker). It needs no build step and loads nothing from the
+internet. All text from a CSV is shown as plain text, and a Content-Security-Policy header blocks inline
+scripts. `/docs` keeps working. To use another folder for the site, set `ANOMALY_WEB_DIR`. To use the page
+with an API on another address, open `index.html` as `/?api=http://host:8000`.
+
 ## Run the Streamlit prototype
 
 Start the API, then in a second terminal:
@@ -108,4 +122,4 @@ See the build roadmap: engine, API, Streamlit, website, validation, deployment.
 
 ## Status
 
-Steps 1 (setup), 2 (engine), 3 (API) and 4 (Streamlit prototype) done; 98 tests pass. Next: Step 5, the website.
+Steps 1 (setup), 2 (engine), 3 (API), 4 (Streamlit prototype) and 5 (website) done; 106 tests pass. Next: Step 6, validation.
