@@ -8,118 +8,197 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <header class="top">
-    <div class="wrap">
-      <h1>Expense Anomaly Auditor</h1>
-      <p class="lead">Upload your transactions. The tool learns what is normal <strong>in your file</strong>,
-        then ranks every transaction by how unusual it is and says why.</p>
-    </div>
-  </header>
+<a class="skip" href="#main">Skip to content</a>
 
-  <main class="wrap">
+<div class="shell">
+  <aside class="side">
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 40 40" role="img" aria-label="Expense Anomaly Auditor logo">
+        <defs>
+          <linearGradient id="lg" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" class="lg-a"/><stop offset="1" class="lg-b"/>
+          </linearGradient>
+        </defs>
+        <rect width="40" height="40" rx="11" fill="url(#lg)"/>
+        <path class="logo-bars" d="M10 27v-6M16 27v-10M22 27v-7" />
+        <circle class="logo-flag" cx="29" cy="14" r="3.4"/>
+        <path class="logo-line" d="M8 30h24"/>
+      </svg>
+      <div>
+        <h1>Anomaly Auditor</h1>
+        <p>Expense review</p>
+      </div>
+    </div>
+
+    <nav class="nav" aria-label="Sections">
+      <button type="button" class="nav-item" data-view="upload" aria-current="page">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+        <span>Upload</span>
+      </button>
+      <button type="button" class="nav-item" data-view="transactions" data-needs="results" disabled>
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3.5" width="16" height="17" rx="2.5"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>
+        <span>Transactions</span><span class="count" id="nav-count" hidden></span>
+      </button>
+      <button type="button" class="nav-item" data-view="analytics" data-needs="results" disabled>
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V11M12 20V4M19 20v-7"/></svg>
+        <span>Analytics</span>
+      </button>
+      <button type="button" class="nav-item" data-view="groups" data-needs="results" disabled>
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="9" r="3.2"/><circle cx="16" cy="9" r="3.2"/><circle cx="12" cy="16" r="3.2"/></svg>
+        <span>Behaviour groups</span>
+      </button>
+      <button type="button" class="nav-item" data-view="cleaning" data-needs="results" disabled>
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M18 6l-2.5 2.5M8.5 15.5L6 18"/></svg>
+        <span>Data cleaning</span>
+      </button>
+      <button type="button" class="nav-item" data-view="check" data-needs="results" disabled>
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>
+        <span>Check one</span>
+      </button>
+      <button type="button" class="nav-item" data-view="about">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
+        <span>How it works</span>
+      </button>
+    </nav>
+
+    <div class="side-note">
+      <strong>A flag means unusual, not fraud.</strong>
+      <p>Every flag needs a person to look at it.</p>
+      <a href="/docs">API documentation</a>
+    </div>
+  </aside>
+
+  <main id="main" class="main" tabindex="-1">
+    <header class="page-head">
+      <h2 id="view-title">Upload a file</h2>
+      <p id="view-sub" class="muted">Start with a CSV of your transactions.</p>
+    </header>
+
     <div id="banner" class="notice error" role="alert" hidden></div>
 
-    <section class="card" aria-labelledby="h-upload">
-      <h2 id="h-upload"><span class="n">1</span>Upload your transactions</h2>
-      <label class="drop" id="drop">
-        <input type="file" id="file" accept=".csv,text/csv">
-        <span class="drop-title" id="drop-title">Drop a CSV file here, or click to choose one</span>
-        <span class="drop-hint">Needs at least an amount and a date column. Up to 25 MB.</span>
-      </label>
-    </section>
-
-    <section class="card" id="step-columns" aria-labelledby="h-columns" hidden>
-      <h2 id="h-columns"><span class="n">2</span>Check the columns</h2>
-      <p class="muted">The tool guessed which column is which. Correct anything that is wrong. Starred roles are required.</p>
-      <div id="mapping" class="grid"></div>
-      <details class="preview">
-        <summary id="preview-summary">File preview</summary>
-        <div class="table-wrap"><table id="preview-table"></table></div>
-      </details>
-      <div class="actions">
-        <button type="button" class="primary" id="run">Find unusual transactions</button>
-        <span id="run-status" class="muted" role="status" aria-live="polite"></span>
-      </div>
-    </section>
-
-    <section id="results" aria-labelledby="h-results" hidden>
+    <!-- Upload -->
+    <section class="view" id="view-upload" aria-labelledby="view-title">
       <div class="card">
-        <h2 id="h-results"><span class="n">3</span>Results</h2>
+        <label class="drop" id="drop">
+          <input type="file" id="file" accept=".csv,text/csv">
+          <svg class="ico big" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+          <span class="drop-title" id="drop-title">Drop a CSV file here, or click to choose one</span>
+          <span class="drop-hint">It needs an amount and a date column. Up to 25 MB.</span>
+        </label>
+      </div>
 
-        <div class="slider-row">
-          <label for="rate">Sensitivity: flag the most unusual <output id="rate-out" for="rate">5%</output> of transactions</label>
-          <input type="range" id="rate" min="1" max="10" step="1" value="5">
-          <span class="muted small">Higher flags more. Changing it does not re-run the model.</span>
-        </div>
-
-        <dl class="metrics" id="metrics"></dl>
-
-        <div class="tabs" role="tablist" aria-label="Result views">
-          <button role="tab" id="tab-flags" aria-controls="panel-flags" aria-selected="true">Flagged transactions</button>
-          <button role="tab" id="tab-charts" aria-controls="panel-charts" aria-selected="false" tabindex="-1">Charts</button>
-          <button role="tab" id="tab-groups" aria-controls="panel-groups" aria-selected="false" tabindex="-1">Behaviour groups</button>
-          <button role="tab" id="tab-cleaning" aria-controls="panel-cleaning" aria-selected="false" tabindex="-1">Data cleaning</button>
-        </div>
-
-        <div role="tabpanel" id="panel-flags" aria-labelledby="tab-flags">
-          <p class="muted small" id="table-caption"></p>
-          <div class="table-wrap"><table id="flag-table" class="data"></table></div>
-          <p class="actions">
-            <a class="button" id="dl-flagged" href="#" download>Download flagged transactions (CSV)</a>
-            <a class="button" id="dl-all" href="#" download>Download full audit report (CSV)</a>
-          </p>
-        </div>
-
-        <div role="tabpanel" id="panel-charts" aria-labelledby="tab-charts" hidden>
-          <figure class="chart" id="chart-hist"></figure>
-          <div class="two">
-            <figure class="chart" id="chart-cat"></figure>
-            <figure class="chart" id="chart-month"></figure>
+      <div class="card" id="step-columns" hidden>
+        <div class="card-head">
+          <div>
+            <h3>Check the columns</h3>
+            <p class="muted small">We guessed which column is which. Fix any that are wrong. Starred ones are required.</p>
           </div>
         </div>
-
-        <div role="tabpanel" id="panel-groups" aria-labelledby="tab-groups" hidden>
-          <p class="muted">Transactions with similar behaviour are grouped. A group holding very few transactions is a rare pattern and is treated as suspicious.</p>
-          <div class="table-wrap"><table id="group-table" class="data"></table></div>
-          <p class="muted small" id="features"></p>
-        </div>
-
-        <div role="tabpanel" id="panel-cleaning" aria-labelledby="tab-cleaning" hidden>
-          <ul id="cleaning-list" class="plain"></ul>
-          <p class="muted small" id="columns-used"></p>
+        <div id="mapping" class="grid"></div>
+        <details class="preview">
+          <summary id="preview-summary">File preview</summary>
+          <div class="table-wrap"><table id="preview-table" class="plain-table"></table></div>
+        </details>
+        <div class="actions">
+          <button type="button" class="btn primary" id="run">Find unusual transactions</button>
+          <span id="run-status" class="muted small" role="status" aria-live="polite"></span>
         </div>
       </div>
+    </section>
 
+    <!-- Transactions -->
+    <section class="view" id="view-transactions" aria-labelledby="view-title" hidden>
+      <dl class="kpis" id="kpis">
+        <div class="kpi"><dt>Transactions analysed</dt><dd id="kpi-analysed">0</dd><dd class="chip" id="kpi-analysed-chip"></dd></div>
+        <div class="kpi"><dt>Flagged for review</dt><dd id="kpi-flagged">0</dd><dd class="chip warn" id="kpi-flagged-chip"></dd></div>
+        <div class="kpi"><dt>Amount flagged</dt><dd id="kpi-amount">0</dd><dd class="chip" id="kpi-amount-chip"></dd></div>
+        <div class="kpi"><dt>Behaviour groups</dt><dd id="kpi-groups">0</dd><dd class="chip" id="kpi-groups-chip"></dd></div>
+      </dl>
+
+      <div class="card flush">
+        <div class="toolbar">
+          <h3>Flagged transactions</h3>
+          <div class="search">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>
+            <input type="search" id="table-search" placeholder="Search merchant, category or reason" aria-label="Search flagged transactions" autocomplete="off">
+            <kbd aria-hidden="true">/</kbd>
+          </div>
+        </div>
+        <div class="sens">
+          <label for="rate">Sensitivity: flag the most unusual <output id="rate-out" for="rate">5%</output></label>
+          <input type="range" id="rate" min="1" max="10" step="1" value="5">
+          <span class="muted small">Higher flags more. The model is not re-run.</span>
+        </div>
+        <div class="bar">
+          <span id="table-caption" class="muted small"></span>
+          <span class="bar-actions">
+            <button type="button" class="btn" id="export-selected" disabled>Export selected</button>
+            <a class="btn" id="dl-flagged" href="#" download>Download flagged (CSV)</a>
+            <a class="btn" id="dl-all" href="#" download>Download full report (CSV)</a>
+          </span>
+        </div>
+        <div class="table-wrap tall"><table id="flag-table" class="data"></table></div>
+        <p id="no-match" class="empty" hidden>No flagged transaction matches that search.</p>
+      </div>
+    </section>
+
+    <!-- Analytics -->
+    <section class="view" id="view-analytics" aria-labelledby="view-title" hidden>
+      <div class="card"><figure class="chart" id="chart-hist"></figure></div>
+      <div class="two">
+        <div class="card"><figure class="chart" id="chart-cat"></figure></div>
+        <div class="card"><figure class="chart" id="chart-month"></figure></div>
+      </div>
+    </section>
+
+    <!-- Groups -->
+    <section class="view" id="view-groups" aria-labelledby="view-title" hidden>
       <div class="card">
-        <h2>Check one new transaction</h2>
-        <p class="muted">See whether a single transaction would be flagged, judged against this file.</p>
+        <p class="muted">Transactions with similar behaviour are grouped together. A group holding very few transactions is a rare pattern, and its members are treated as suspicious.</p>
+        <div class="table-wrap"><table id="group-table" class="data"></table></div>
+        <p class="muted small" id="features"></p>
+      </div>
+    </section>
+
+    <!-- Cleaning -->
+    <section class="view" id="view-cleaning" aria-labelledby="view-title" hidden>
+      <div class="card">
+        <ul id="cleaning-list" class="plain"></ul>
+        <p class="muted small" id="columns-used"></p>
+      </div>
+    </section>
+
+    <!-- Check one -->
+    <section class="view" id="view-check" aria-labelledby="view-title" hidden>
+      <div class="card">
+        <p class="muted">See whether one transaction would be flagged, judged against the file you uploaded.</p>
         <form id="single" class="grid" novalidate>
           <label>Amount *<input type="number" id="s-amount" min="0.01" step="0.01" value="100" required></label>
           <label>Date *<input type="date" id="s-date" required></label>
           <label>Category<input type="text" id="s-category" autocomplete="off"></label>
           <label>Merchant<input type="text" id="s-merchant" autocomplete="off"></label>
           <label>Card or customer ID<input type="text" id="s-card" autocomplete="off"></label>
-          <div class="form-action"><button type="submit" class="primary">Check it</button></div>
+          <div class="form-action"><button type="submit" class="btn primary">Check transaction</button></div>
         </form>
         <div id="single-out" class="notice" role="status" aria-live="polite" hidden></div>
       </div>
     </section>
 
-    <section class="card about" aria-labelledby="h-about">
-      <h2 id="h-about">How it works</h2>
-      <ol>
-        <li><strong>Clean.</strong> Dates and amounts are read, duplicates and impossible values are removed.</li>
-        <li><strong>Describe.</strong> Each transaction becomes numbers: its amount compared with its category, how rare the merchant is, time of day, and time since the card's last transaction.</li>
-        <li><strong>Group.</strong> K-Means finds groups of similar transactions. The number of groups is chosen automatically.</li>
-        <li><strong>Score.</strong> A transaction scores high when it sits far from its group, belongs to a very small group, or has an amount far from what is normal for its category.</li>
-        <li><strong>Explain.</strong> Each flagged transaction gets a plain-language reason.</li>
-      </ol>
-      <p class="notice"><strong>A flag means unusual, not fraudulent.</strong> Normal activity can be unusual too, such as a
-        one-off large purchase. A person should review every flag. Your file is analysed in memory and is not kept after about an hour.</p>
+    <!-- About -->
+    <section class="view" id="view-about" aria-labelledby="view-title" hidden>
+      <div class="card about">
+        <ol>
+          <li><strong>Clean.</strong> Dates and amounts are read. Duplicates and impossible values are removed.</li>
+          <li><strong>Describe.</strong> Each transaction becomes numbers: its amount compared with its category, how rare the merchant is, the time of day, and the time since the card's last transaction.</li>
+          <li><strong>Group.</strong> K-Means finds groups of similar transactions. The number of groups is chosen automatically.</li>
+          <li><strong>Score.</strong> A transaction scores high when it sits far from its group, belongs to a very small group, or has an amount far from normal for its category.</li>
+          <li><strong>Explain.</strong> Each flagged transaction gets a reason in plain language.</li>
+        </ol>
+        <p class="notice"><strong>A flag means unusual, not fraudulent.</strong> Normal activity can be unusual too, such as a one-off large purchase. A person should review every flag. Your file is analysed in memory and is not kept after about an hour.</p>
+      </div>
     </section>
   </main>
-
-  <footer class="wrap muted small">Expense Anomaly Auditor · K-Means anomaly detection · <a href="/docs">API documentation</a></footer>
-  <script src="app.js" defer></script>
+</div>
+<script src="app.js" defer></script>
 </body>
 </html>

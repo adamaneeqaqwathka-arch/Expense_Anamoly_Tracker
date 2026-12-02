@@ -11,14 +11,22 @@
     amount: "Amount", date: "Date", category: "Category", merchant: "Merchant",
     card: "Card or customer ID", txn_id: "Transaction ID", label: "Fraud label (evaluation only)",
   };
-  const COLS = [
-    ["rank", "Rank", true], ["date", "Date", false], ["amount", "Amount", true], ["category", "Category", false],
-    ["merchant", "Merchant", false], ["card", "Card", false], ["anomaly_score", "Score", true],
-    ["risk_percentile", "Percentile", true], ["reason", "Why it was flagged", false],
-  ];
+  const VIEWS = {
+    upload: ["Upload a file", "Start with a CSV of your transactions. The tool learns what is normal in your file."],
+    transactions: ["Transactions", "Review the transactions that look unusual, most unusual first."],
+    analytics: ["Analytics", "How the scores are spread and where the flags fall."],
+    groups: ["Behaviour groups", "The kinds of behaviour the model found in your file."],
+    cleaning: ["Data cleaning", "What was removed or filled in before scoring."],
+    check: ["Check one transaction", "Test a single transaction against this file."],
+    about: ["How it works", "From a CSV file to a ranked list, in five steps."],
+  };
+  const EXPORT_COLS = ["rank", "source_row", "date", "amount", "category", "merchant", "card", "anomaly_score", "risk_percentile", "reason"];
 
   const $ = (id) => document.getElementById(id);
-  const state = { file: null, detected: null, required: [], run: null, rows: [], sort: { key: "rank", dir: 1 }, ctrl: null, timer: null };
+  const state = {
+    file: null, detected: null, required: [], run: null, flagged: [], total: 0,
+    sort: { key: "anomaly_score", dir: -1 }, query: "", selected: new Set(), ctrl: null, timer: null, view: "upload",
+  };
 
   /* ---------- small helpers ---------- */
   function el(tag, props = {}, ...kids) {
@@ -47,7 +55,7 @@
       res = await fetch(API + path, options);
     } catch (err) {
       if (err.name === "AbortError") throw err;
-      throw new Error("Cannot reach the server. Is it running?");
+      throw new Error("Cannot reach the server. Check that it is running, then try again.");
     }
     if (!res.ok) {
       let detail = res.statusText;
@@ -62,21 +70,39 @@
     }
     return res;
   }
-
   function banner(message) {
     const b = $("banner");
     b.textContent = message || "";
     b.hidden = !message;
   }
 
+  /* ---------- navigation ---------- */
+  function showView(name) {
+    state.view = name;
+    for (const key of Object.keys(VIEWS)) $(`view-${key}`).hidden = key !== name;
+    document.querySelectorAll(".nav-item").forEach((b) => {
+      if (b.dataset.view === name) b.setAttribute("aria-current", "page");
+      else b.removeAttribute("aria-current");
+    });
+    $("view-title").textContent = VIEWS[name][0];
+    $("view-sub").textContent = VIEWS[name][1];
+    document.title = `${VIEWS[name][0]} - Expense Anomaly Auditor`;
+  }
+  function setResultsAvailable(on) {
+    document.querySelectorAll('[data-needs="results"]').forEach((b) => { b.disabled = !on; });
+    if (!on) $("nav-count").hidden = true;
+  }
+
   /* ---------- 1. upload ---------- */
   async function onFile(file) {
     banner("");
     if (!file) return;
-    if (!/\.csv$/i.test(file.name)) { banner("Please choose a .csv file."); return; }
+    if (!/\.csv$/i.test(file.name)) { banner("Choose a .csv file."); return; }
     state.file = file;
+    state.run = null;
+    setResultsAvailable(false);
+    showView("upload");
     $("drop-title").textContent = `${file.name} (${(file.size / 1024 / 1024).toFixed(1)} MB)`;
-    $("results").hidden = true;
     $("step-columns").hidden = false;
     $("run").disabled = true;
     $("run-status").textContent = "Reading the file...";
@@ -99,8 +125,7 @@
   function buildMapping(data) {
     const box = $("mapping");
     clear(box);
-    const roles = [...data.required_roles, ...data.optional_roles];
-    for (const role of roles) {
+    for (const role of [...data.required_roles, ...data.optional_roles]) {
       const required = data.required_roles.includes(role);
       const select = el("select", { id: `map-${role}`, "data-role": role });
       select.append(el("option", { value: NONE, text: required ? "Choose a column..." : "(none)" }));
@@ -110,7 +135,6 @@
       box.append(el("label", { for: `map-${role}` }, `${ROLE_LABELS[role] || role}${required ? " *" : ""}`, select));
     }
   }
-
   function buildPreview(data) {
     $("preview-summary").textContent = `File preview (${fmtInt(data.total_rows)} rows)`;
     const table = $("preview-table");
@@ -126,7 +150,6 @@
     }
     table.append(body);
   }
-
   function chosen() {
     const out = {};
     document.querySelectorAll("#mapping select").forEach((s) => { out[s.dataset.role] = s.value; });
@@ -150,8 +173,7 @@
   /* ---------- 2. run ---------- */
   async function run() {
     banner("");
-    const btn = $("run");
-    btn.disabled = true;
+    $("run").disabled = true;
     $("run-status").textContent = "Learning what is normal in your file. Large files can take a minute...";
     const form = new FormData();
     form.append("file", state.file);
@@ -161,14 +183,18 @@
     if (ov) form.append("columns", JSON.stringify(ov));
     try {
       const data = await (await call("/score", { method: "POST", body: form })).json();
+      state.selected.clear();
+      state.query = "";
+      $("table-search").value = "";
       showResults(data);
-      $("run-status").textContent = "Done.";
-      $("results").hidden = false;
-      $("results").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      setResultsAvailable(true);
+      showView("transactions");
+      $("main").focus({ preventScroll: true });
+      window.scrollTo(0, 0);
     } catch (err) {
-      $("run-status").textContent = "";
       banner(err.message);
     } finally {
+      $("run-status").textContent = "";
       updateRunButton();
     }
   }
@@ -176,21 +202,27 @@
   /* ---------- 3. results ---------- */
   function showResults(data) {
     state.run = data.run_id;
-    state.rows = data.rows;
+    state.flagged = data.rows.filter((r) => r.flagged);
+    state.total = data.flagged_count;
     $("rate").value = Math.round(data.flag_rate * 100);
     $("rate-out").textContent = `${$("rate").value}%`;
     const s = data.summary;
-    const metrics = [
-      ["Transactions analysed", fmtInt(s.transactions_used)],
-      ["Flagged", fmtInt(data.flagged_count)],
-      ["Behaviour groups", String(s.clusters)],
-      ["Group separation", fmt(s.silhouette, 2)],
-    ];
-    const dl = $("metrics");
-    clear(dl);
-    for (const [k, v] of metrics) dl.append(el("div", {}, el("dt", { text: k }), el("dd", { text: v })));
+    const used = s.transactions_used;
 
-    renderTable(data);
+    $("kpi-analysed").textContent = fmtInt(used);
+    $("kpi-analysed-chip").textContent = s.cleaning && s.cleaning.rows_in > used ? `${fmtInt(s.cleaning.rows_in - used)} removed in cleaning` : "";
+    $("kpi-flagged").textContent = fmtInt(data.flagged_count);
+    $("kpi-flagged-chip").textContent = `${fmt((data.flagged_count / used) * 100, 1)}% of all transactions`;
+    const amount = state.flagged.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+    $("kpi-amount").textContent = fmt(amount, 0);
+    $("kpi-amount-chip").textContent = state.flagged.length < data.flagged_count ? `Top ${fmtInt(state.flagged.length)} flags shown` : "All flagged transactions";
+    $("kpi-groups").textContent = String(s.clusters);
+    $("kpi-groups-chip").textContent = `Separation ${fmt(s.silhouette, 2)}`;
+    const nav = $("nav-count");
+    nav.textContent = fmtInt(data.flagged_count);
+    nav.hidden = false;
+
+    drawTable();
     renderCharts(data);
     renderGroups(s);
     renderCleaning(s, data.columns);
@@ -200,50 +232,129 @@
     $("single-out").hidden = true;
   }
 
-  function renderTable(data) {
-    const flagged = data.rows.filter((r) => r.flagged);
-    state.flagged = flagged;
-    $("table-caption").textContent = flagged.length < data.flagged_count
-      ? `Showing the ${fmtInt(flagged.length)} most unusual of ${fmtInt(data.flagged_count)} flagged. Download the report for the rest.`
-      : `${fmtInt(flagged.length)} flagged transactions, most unusual first. Click a column heading to sort.`;
-    drawTable();
+  /* ---------- the transactions table ---------- */
+  function initial(r) {
+    const name = String(r.merchant || r.category || "?");
+    const m = name.match(/[A-Za-z0-9]/);
+    return m ? m[0].toUpperCase() : "?";
   }
+  function hue(r) {
+    const name = String(r.merchant || r.category || "");
+    let h = 0;
+    for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
+    return h % 8;
+  }
+  function when(v) {
+    const d = new Date(v);
+    if (Number.isNaN(d.getTime())) return [String(v ?? ""), ""];
+    return [d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }),
+      d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })];
+  }
+  function riskOf(r) {
+    const p = Number(r.risk_percentile);
+    return p >= 99 ? ["High", "high"] : p >= 97 ? ["Elevated", "elevated"] : ["Review", "review"];
+  }
+  const COLS = [
+    { key: "merchant", label: "Merchant", text: true,
+      cell: (r) => el("td", {}, el("div", { class: "who" },
+        el("span", { class: `avatar av${hue(r)}`, "aria-hidden": "true", text: initial(r) }),
+        el("div", {}, el("strong", { text: String(r.merchant || r.category || "Unknown") }),
+          el("span", { class: "sub", text: r.merchant ? String(r.category || "") : "" })))) },
+    { key: "date", label: "Transaction date", text: true,
+      cell: (r) => { const [d, t] = when(r.date); return el("td", {}, el("span", { class: "two-line" }, d, el("small", { text: t }))); } },
+    { key: "card", label: "Card", text: true,
+      cell: (r) => el("td", { class: "nowrap", text: r.card ? `···· ${String(r.card).slice(-4)}` : "" }) },
+    { key: "amount", label: "Amount", num: true, cell: (r) => el("td", { class: "num", text: r.amount == null ? "" : fmt(r.amount) }) },
+    { key: "anomaly_score", label: "Risk", text: false,
+      cell: (r) => { const [label, cls] = riskOf(r);
+        return el("td", {}, el("span", { class: "two-line" }, el("span", { class: `risk ${cls}`, text: label }),
+          el("small", { text: `Score ${fmt(r.anomaly_score, 1)}` }))); } },
+    { key: "reason", label: "Why it was flagged", text: true, cell: (r) => el("td", { class: "reason", text: r.reason || "" }) },
+  ];
 
-  function drawTable() {
-    const table = $("flag-table");
-    clear(table);
+  function visibleRows() {
+    const q = state.query.trim().toLowerCase();
+    let rows = state.flagged;
+    if (q) rows = rows.filter((r) => [r.merchant, r.category, r.reason, r.card].some((v) => String(v ?? "").toLowerCase().includes(q)));
     const { key, dir } = state.sort;
-    const rows = [...state.flagged].sort((a, b) => {
+    return [...rows].sort((a, b) => {
       const x = a[key], y = b[key];
       if (x == null) return 1;
       if (y == null) return -1;
       return (typeof x === "number" ? x - y : String(x).localeCompare(String(y))) * dir;
     });
+  }
+
+  function drawTable() {
+    const table = $("flag-table");
+    const rows = visibleRows();
+    clear(table);
+    $("no-match").hidden = rows.length > 0 || !state.query;
+
     const head = el("tr");
-    for (const [k, label, num] of COLS) {
-      const btn = el("button", { type: "button", text: label + (k === key ? (dir > 0 ? " ▲" : " ▼") : "") });
+    const all = el("input", { type: "checkbox", "aria-label": "Select all shown transactions" });
+    const shown = rows.filter((r) => state.selected.has(r.source_row)).length;
+    all.checked = rows.length > 0 && shown === rows.length;
+    all.indeterminate = shown > 0 && shown < rows.length;
+    all.addEventListener("change", () => {
+      for (const r of rows) all.checked ? state.selected.add(r.source_row) : state.selected.delete(r.source_row);
+      drawTable();
+    });
+    head.append(el("th", { class: "sel", scope: "col" }, all));
+    for (const c of COLS) {
+      const active = state.sort.key === c.key;
+      const btn = el("button", { type: "button", text: c.label + (active ? (state.sort.dir > 0 ? " ▲" : " ▼") : "") });
       btn.addEventListener("click", () => {
-        state.sort = { key: k, dir: state.sort.key === k ? -state.sort.dir : 1 };
+        state.sort = { key: c.key, dir: active ? -state.sort.dir : (c.text ? 1 : -1) };
         drawTable();
       });
-      const th = el("th", { scope: "col", class: num ? "num" : "", "aria-sort": k === key ? (dir > 0 ? "ascending" : "descending") : "none" }, btn);
-      head.append(th);
+      head.append(el("th", { scope: "col", class: c.num ? "num" : "", "aria-sort": active ? (state.sort.dir > 0 ? "ascending" : "descending") : "none" }, btn));
     }
     table.append(el("thead", {}, head));
+
     const body = el("tbody");
     for (const r of rows) {
-      const tr = el("tr");
-      for (const [k, , num] of COLS) {
-        let v = r[k];
-        if (k === "date" && v) v = String(v).replace("T", " ").slice(0, 16);
-        else if (k === "amount" || k === "anomaly_score" || k === "risk_percentile") v = v == null ? "" : fmt(v);
-        tr.append(el("td", { text: v == null ? "" : String(v), class: k === "reason" ? "reason" : num ? "num" : "" }));
-      }
+      const tr = el("tr", { class: state.selected.has(r.source_row) ? "selected" : "" });
+      const box = el("input", { type: "checkbox", "aria-label": `Select transaction ${r.rank}` });
+      box.checked = state.selected.has(r.source_row);
+      box.addEventListener("change", () => {
+        box.checked ? state.selected.add(r.source_row) : state.selected.delete(r.source_row);
+        drawTable();
+      });
+      tr.append(el("td", { class: "sel" }, box));
+      for (const c of COLS) tr.append(c.cell(r));
       body.append(tr);
     }
     table.append(body);
+
+    const shownNote = state.flagged.length < state.total
+      ? `Showing the ${fmtInt(state.flagged.length)} most unusual of ${fmtInt(state.total)} flagged. Download the report for the rest.`
+      : `${fmtInt(state.total)} flagged, most unusual first.`;
+    $("table-caption").textContent = state.query ? `${fmtInt(rows.length)} of ${fmtInt(state.flagged.length)} match. ${shownNote}` : shownNote;
+    const n = state.selected.size;
+    $("export-selected").disabled = n === 0;
+    $("export-selected").textContent = n ? `Export selected (${fmtInt(n)})` : "Export selected";
   }
 
+  /* CSV built in the browser for the rows a reviewer ticked. Cells starting with = + - @ are neutralised so a
+     spreadsheet will not run them as formulas. */
+  function csvCell(v) {
+    let s = v == null ? "" : String(v);
+    if (/^[=+\-@\t\r]/.test(s) && Number.isNaN(Number(s))) s = `'${s}`;
+    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  }
+  function exportSelected() {
+    const rows = state.flagged.filter((r) => state.selected.has(r.source_row));
+    const lines = [EXPORT_COLS.join(",")].concat(rows.map((r) => EXPORT_COLS.map((c) => csvCell(r[c])).join(",")));
+    const url = URL.createObjectURL(new Blob([lines.join("\r\n") + "\r\n"], { type: "text/csv" }));
+    const a = el("a", { href: url, download: "selected_transactions.csv" });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  /* ---------- groups and cleaning ---------- */
   function renderGroups(s) {
     const table = $("group-table");
     clear(table);
@@ -267,7 +378,6 @@
     table.append(body);
     $("features").textContent = `Signals used: ${s.features.join(", ")}.`;
   }
-
   function renderCleaning(s, used) {
     const rep = s.cleaning || {};
     const list = $("cleaning-list");
@@ -293,7 +403,7 @@
         const w = (W - left - right) * (v / max);
         const y = 10 + i * rowH;
         svg.append(svgEl("text", { x: left - 6, y: y + 15, "text-anchor": "end", class: "tick" }, labels[i].length > 20 ? labels[i].slice(0, 19) + "…" : labels[i]));
-        svg.append(svgEl("rect", { x: left, y, width: Math.max(w, 1), height: 18, class: "bar strong" }));
+        svg.append(svgEl("rect", { x: left, y, width: Math.max(w, 1), height: 18, rx: 3, class: "bar-rect strong" }));
         svg.append(svgEl("text", { x: left + w + 4, y: y + 14, class: "tick" }, String(v)));
       });
     } else {
@@ -307,7 +417,7 @@
         const h = (H - t - b) * (v / max);
         const x = l + i * bw;
         const strong = threshold !== null && labels[i] >= threshold;
-        svg.append(svgEl("rect", { x: x + 1, y: H - b - h, width: Math.max(bw - 2, 1), height: h, class: strong ? "bar strong" : "bar" }));
+        svg.append(svgEl("rect", { x: x + 1, y: H - b - h, width: Math.max(bw - 2, 1), height: h, class: strong ? "bar-rect strong" : "bar-rect" }));
         if (xLabels && i % every === 0) svg.append(svgEl("text", { x: x + bw / 2, y: H - b + 14, "text-anchor": "middle", class: "tick" }, xLabels[i]));
       });
       if (threshold !== null) {
@@ -319,16 +429,15 @@
     host.append(svg);
     if (caption) host.append(el("p", { class: "muted small", text: caption }));
   }
-
   function renderCharts(data) {
     const c = data.charts;
     const h = c.score_histogram;
     const starts = h.bin_edges.slice(0, -1);
     const flagged = data.rows.filter((r) => r.flagged).map((r) => r.anomaly_score);
-    const threshold = flagged.length && data.flagged_count <= data.rows.length ? Math.min(...flagged) : null;
+    const threshold = flagged.length ? Math.min(...flagged) : null;
     barChart($("chart-hist"), "How unusual are the transactions?", starts, h.counts,
       { width: 900, threshold, xLabels: starts.map((v) => fmt(v, 1)),
-        caption: "Score (higher = more unusual). Dark bars and the dashed line show what is flagged. The far right bar includes everything above it." });
+        caption: "Score, higher means more unusual. Dark bars and the dashed line show what is flagged. The last bar includes everything above it." });
     const cats = c.flagged_by_category;
     barChart($("chart-cat"), "Flagged by category", cats.map((x) => String(x.category)), cats.map((x) => x.flagged), { horizontal: true });
     const months = c.flagged_by_month;
@@ -349,35 +458,14 @@
     const rate = $("rate").value / 100;
     try {
       const data = await (await call(`/runs/${state.run}?flag_rate=${rate}&limit=${LIMIT}`, { signal: state.ctrl.signal })).json();
+      const keep = new Set(data.rows.map((r) => r.source_row));
+      for (const id of [...state.selected]) if (!keep.has(id)) state.selected.delete(id);
       showResults(data);
       banner("");
     } catch (err) {
       if (err.name === "AbortError") return;
       banner(err.status === 404 ? "This result has expired. Upload the file again to re-run it." : err.message);
     }
-  }
-
-  /* ---------- tabs ---------- */
-  function setupTabs() {
-    const tabs = [...document.querySelectorAll('[role="tab"]')];
-    const select = (tab, focus) => {
-      for (const t of tabs) {
-        const on = t === tab;
-        t.setAttribute("aria-selected", String(on));
-        t.tabIndex = on ? 0 : -1;
-        $(t.getAttribute("aria-controls")).hidden = !on;
-      }
-      if (focus) tab.focus();
-    };
-    tabs.forEach((t, i) => {
-      t.addEventListener("click", () => select(t, false));
-      t.addEventListener("keydown", (e) => {
-        const move = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
-        if (move) { e.preventDefault(); select(tabs[(i + move + tabs.length) % tabs.length], true); }
-        if (e.key === "Home") { e.preventDefault(); select(tabs[0], true); }
-        if (e.key === "End") { e.preventDefault(); select(tabs[tabs.length - 1], true); }
-      });
-    });
   }
 
   /* ---------- one transaction ---------- */
@@ -409,7 +497,7 @@
 
   /* ---------- start ---------- */
   async function init() {
-    setupTabs();
+    document.querySelectorAll(".nav-item").forEach((b) => b.addEventListener("click", () => { if (!b.disabled) showView(b.dataset.view); }));
     $("s-date").value = new Date().toISOString().slice(0, 10);
     const input = $("file");
     input.addEventListener("change", () => onFile(input.files[0]));
@@ -420,6 +508,13 @@
     $("run").addEventListener("click", run);
     $("rate").addEventListener("input", onSlider);
     $("single").addEventListener("submit", checkOne);
+    $("export-selected").addEventListener("click", exportSelected);
+    $("table-search").addEventListener("input", (e) => { state.query = e.target.value; drawTable(); });
+    document.addEventListener("keydown", (e) => {
+      const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+      if (e.key === "/" && !typing && state.run) { e.preventDefault(); showView("transactions"); $("table-search").focus(); }
+    });
+    showView("upload");
     try { await call("/health"); } catch (err) { banner(err.message); }
   }
   init();
