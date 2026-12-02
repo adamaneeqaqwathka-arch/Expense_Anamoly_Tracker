@@ -1,0 +1,21 @@
+# Keep the image small and keep private data out of it.
+.git
+.github
+.venv
+venv
+__pycache__
+*.pyc
+.pytest_cache
+.ruff_cache
+data
+outputs
+models
+notebooks
+docs
+tests
+scripts
+*.csv
+*.joblib
+*.pkl
+.env
+.env.*

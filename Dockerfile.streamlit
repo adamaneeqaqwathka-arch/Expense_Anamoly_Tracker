@@ -1,0 +1,28 @@
+# The Streamlit prototype. It holds no scoring logic: it calls the API (ANOMALY_API_URL).
+#   docker build -f Dockerfile.streamlit -t anomaly-auditor-streamlit .
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PORT=8501 \
+    ANOMALY_API_URL=http://api:8000
+
+WORKDIR /app
+
+COPY pyproject.toml README.md ./
+COPY src ./src
+RUN pip install ".[app]"
+
+COPY app ./app
+COPY .streamlit ./.streamlit
+
+RUN useradd --create-home --uid 10001 appuser
+USER appuser
+
+EXPOSE 8501
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+    CMD python -c "import os, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ[\"PORT\"]}/_stcore/health', timeout=4)"
+
+CMD ["sh", "-c", "exec streamlit run app/streamlit_app.py --server.port ${PORT} --server.address 0.0.0.0 --server.headless true"]
