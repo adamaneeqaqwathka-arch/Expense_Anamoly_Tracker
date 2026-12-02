@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pandas as pd
 import pytest
 from api.main import CSP, create_app
 from api.settings import Settings
@@ -72,3 +73,30 @@ def test_user_data_is_never_inserted_as_html():
     assert "innerHTML" not in js
     assert "insertAdjacentHTML" not in js
     assert "document.write" not in js
+
+
+# ---- the CSV a reviewer downloads must not run formulas that came from the uploaded file
+def test_downloaded_report_neutralises_formulas(raw):
+    from api.main import spreadsheet_safe
+
+    evil = pd.DataFrame({"merchant": ['=HYPERLINK("http://x","a")', "+cmd|' /C calc'!A0", "@SUM(1)", "-2+3", "Normal Shop", None],
+                         "amount": [1.0, -5.0, 3.0, 4.0, 5.0, 6.0], "reason": ["=1+1", "ok", "ok", "ok", "ok", "ok"]})
+    safe = spreadsheet_safe(evil)
+    assert list(safe["merchant"][:5]) == ["'=HYPERLINK(\"http://x\",\"a\")", "'+cmd|' /C calc'!A0", "'@SUM(1)", "'-2+3", "Normal Shop"]
+    assert pd.isna(safe["merchant"][5])
+    assert list(safe["amount"]) == list(evil["amount"])         # real numbers, even negative ones, stay numbers
+    assert safe["reason"][0] == "'=1+1"
+    assert evil["merchant"][0].startswith("=")                    # the input is not modified
+
+
+def test_report_endpoint_applies_it(raw):
+    from fastapi.testclient import TestClient
+
+    data = raw.copy()
+    data.loc[data.index[:5], "Merchant"] = '=HYPERLINK("http://x","a")'
+    app = create_app(Settings())
+    client = TestClient(app)
+    run = client.post("/score", files={"file": ("e.csv", data.to_csv(index=False).encode(), "text/csv")}).json()["run_id"]
+    text = client.get(f"/runs/{run}/report.csv").text
+    assert "'=HYPERLINK" in text
+    assert ",=HYPERLINK" not in text
