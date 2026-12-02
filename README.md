@@ -20,7 +20,7 @@ Streamlit ┘
 | `tests/` | pytest tests | every step |
 | `notebooks/` | The analysis notebook | done |
 | `data/`, `models/`, `outputs/` | Local data, saved models, reports (not committed) | |
-| `docs/` | Design decisions | 0 |
+| `docs/` | Design decisions, deployment guide | 0, 8 |
 
 ## Setup
 
@@ -107,6 +107,16 @@ The app uploads a CSV, shows the detected columns for you to correct, runs the a
 offers a sensitivity slider (no re-run), charts, behaviour groups, CSV downloads and a one-transaction checker.
 It holds no scoring logic: everything goes through `app/client.py`.
 
+## Docker, CI and deployment
+
+```bash
+docker compose up --build        # website + API on :8000, Streamlit on :8501
+```
+
+`Dockerfile` (API + website), `Dockerfile.streamlit`, `docker-compose.yml`, `.github/workflows/ci.yml` (lint, tests
+and a Docker smoke check on every push) and `render.yaml` (hosting blueprint). Steps and cautions for a public demo
+are in `docs/deploy.md`. The API runs with one worker on purpose, because scored files are kept in its memory.
+
 ## Validate the engine
 
 There are no fraud labels to learn from, so the engine is checked in label-free ways: hide made-up anomalies in
@@ -141,4 +151,4 @@ See the build roadmap: engine, API, Streamlit, website, validation, deployment.
 
 ## Status
 
-Steps 1 (setup), 2 (engine), 3 (API), 4 (Streamlit prototype), 5 (website) and 6 (validation) done; 120 tests pass. Next: Step 7 (optional reviewer feedback) or Step 8 (Docker, CI, deployment).
+Steps 1 (setup), 2 (engine), 3 (API), 4 (Streamlit prototype), 5 (website), 6 (validation) and 8 (Docker, CI, deployment files) done; 120 tests pass. Next: Step 9, demo and handover (Step 7, reviewer feedback, is optional).
