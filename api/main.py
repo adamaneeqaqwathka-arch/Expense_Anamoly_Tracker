@@ -37,6 +37,25 @@ TABLE_COLUMNS = ["rank", "source_row", "date", "amount", "category", "merchant",
 # Applied to the website only (not /docs, which loads its own scripts from a CDN).
 CSP = ("default-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
        "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+FORMULA_START = r"^[=+\-@\t\r]"
+
+
+def spreadsheet_safe(table: pd.DataFrame) -> pd.DataFrame:
+    """Stop text cells that start with = + - @ from running as formulas when the CSV is opened in a spreadsheet.
+
+    Merchant names and reasons come from the uploaded file, so they are not trusted. A leading apostrophe makes
+    the spreadsheet show the text as it is. Real numbers (including negative ones) are left alone.
+    """
+    out = table.copy()
+    for col in out.columns:
+        if not pd.api.types.is_string_dtype(out[col]):
+            continue                                    # numbers and dates cannot hold formulas
+        text = out[col].astype("string")
+        risky = text.str.contains(FORMULA_START, regex=True, na=False) & pd.to_numeric(text, errors="coerce").isna()
+        out[col] = text.mask(risky, "'" + text).astype(object)
+    return out
+
+
 API_PREFIXES = ("/docs", "/redoc", "/openapi.json")
 ERRORS = {400: {"model": ErrorOut}, 404: {"model": ErrorOut}, 413: {"model": ErrorOut}, 422: {"model": ErrorOut}}
 
@@ -181,7 +200,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         table = run.engine.flag(run.table, flag_rate)
         if flagged_only:
             table = table[table["flagged"]]
-        body = table.reset_index().to_csv(index=False)
+        body = spreadsheet_safe(table.reset_index()).to_csv(index=False)
         return Response(body, media_type="text/csv",
                         headers={"Content-Disposition": f'attachment; filename="audit_report_{run_id}.csv"'})
 
