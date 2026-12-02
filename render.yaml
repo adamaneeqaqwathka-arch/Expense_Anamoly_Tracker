@@ -1,0 +1,25 @@
+# Render "Blueprint": describes the two services so they can be created from this repository.
+# See docs/deploy.md for the steps. Check Render's current free-plan limits before relying on them.
+services:
+  - type: web
+    name: anomaly-auditor
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: ANOMALY_MAX_UPLOAD_MB      # small plans have little memory, so keep uploads modest
+        value: "10"
+      - key: ANOMALY_MAX_ROWS
+        value: "100000"
+      - key: ANOMALY_CORS_ORIGINS       # the website is served from the same address, so no other site needs access
+        value: "https://anomaly-auditor.onrender.com"
+
+  - type: web
+    name: anomaly-auditor-streamlit
+    runtime: docker
+    dockerfilePath: ./Dockerfile.streamlit
+    plan: free
+    envVars:
+      - key: ANOMALY_API_URL            # fill in after the first service exists
+        sync: false
